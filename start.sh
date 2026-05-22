@@ -169,8 +169,27 @@ EOF
 
     detect_compose_cmd
 
+    # 检查容器状态
+    if docker ps --filter "name=^windows$" --filter "status=running" 2>/dev/null | grep -q windows; then
+        echo ""
+        echo "✅ Windows 容器已在运行"
+        return
+    elif docker ps -a --filter "name=^windows$" 2>/dev/null | grep -q windows; then
+        echo ""
+        echo "🔄 启动已停止的容器..."
+        echo ""
+        docker start windows
+        echo ""
+        echo "🎉 Windows 容器已启动"
+        echo "   管理界面: http://localhost:8006"
+        echo "   RDP 连接: localhost:3389"
+        echo "   用户名: ${WINDOWS_USERNAME}"
+        echo "   密码: ${WINDOWS_PASSWORD}"
+        return
+    fi
+
     echo ""
-    echo "🚀 执行: $COMPOSE_CMD -f $WINDOWS_COMPOSE_FILE up"
+    echo "🚀 创建新容器: $COMPOSE_CMD -f $WINDOWS_COMPOSE_FILE up"
     echo ""
 
     $COMPOSE_CMD -f "$WINDOWS_COMPOSE_FILE" up
@@ -305,6 +324,26 @@ EOF
 
     detect_compose_cmd
 
+    # 检查容器状态
+    if docker ps --filter "name=^ubuntu-web$" --filter "status=running" 2>/dev/null | grep -q ubuntu-web; then
+        echo ""
+        echo "✅ Ubuntu 容器已在运行"
+        return
+    elif docker ps -a --filter "name=^ubuntu-web$" 2>/dev/null | grep -q ubuntu-web; then
+        echo ""
+        echo "🔄 启动已停止的容器..."
+        echo ""
+        docker start ubuntu-web
+        echo ""
+        echo "🎉 Ubuntu 容器已启动"
+        echo "   RDP: localhost:3389"
+        echo "   SSH: localhost:8022"
+        echo "   Web 终端: http://localhost:4200"
+        echo "   用户名: root"
+        echo "   密码: ${UBUNTU_ROOT_PASSWORD}"
+        return
+    fi
+
     # 检查镜像是否存在
     if docker image inspect "$UBUNTU_IMAGE_NAME:latest" > /dev/null 2>&1; then
         echo "✅ 镜像已存在，直接启动"
@@ -342,29 +381,23 @@ EOF
 stop_windows() {
     echo "🛑 停止 Windows 容器..."
 
-    if [ -f "$WINDOWS_COMPOSE_FILE" ]; then
-        detect_compose_cmd
-        $COMPOSE_CMD -f "$WINDOWS_COMPOSE_FILE" down 2>/dev/null || true
+    if docker ps --filter "name=^windows$" 2>/dev/null | grep -q windows; then
+        docker stop windows
+        echo "✅ Windows 容器已停止（容器保留，可直接恢复）"
+    else
+        echo "ℹ️  Windows 容器不在运行"
     fi
-
-    docker stop windows 2>/dev/null || true
-    docker rm windows 2>/dev/null || true
-
-    echo "✅ Windows 容器已停止"
 }
 
 stop_ubuntu() {
     echo "🛑 停止 Ubuntu 容器..."
 
-    if [ -f "$UBUNTU_COMPOSE_FILE" ]; then
-        detect_compose_cmd
-        $COMPOSE_CMD -f "$UBUNTU_COMPOSE_FILE" down 2>/dev/null || true
+    if docker ps --filter "name=^ubuntu-web$" 2>/dev/null | grep -q ubuntu-web; then
+        docker stop ubuntu-web
+        echo "✅ Ubuntu 容器已停止（容器保留，可直接恢复）"
+    else
+        echo "ℹ️  Ubuntu 容器不在运行"
     fi
-
-    docker stop ubuntu-web 2>/dev/null || true
-    docker rm ubuntu-web 2>/dev/null || true
-
-    echo "✅ Ubuntu 容器已停止"
 }
 
 stop_target() {
@@ -391,14 +424,69 @@ stop_target() {
     esac
 }
 
+clean_windows() {
+    echo "🧹 清理 Windows 容器..."
+
+    if [ -f "$WINDOWS_COMPOSE_FILE" ]; then
+        detect_compose_cmd
+        $COMPOSE_CMD -f "$WINDOWS_COMPOSE_FILE" down 2>/dev/null || true
+    fi
+
+    docker stop windows 2>/dev/null || true
+    docker rm windows 2>/dev/null || true
+
+    echo "✅ Windows 容器已清理"
+}
+
+clean_ubuntu() {
+    echo "🧹 清理 Ubuntu 容器..."
+
+    if [ -f "$UBUNTU_COMPOSE_FILE" ]; then
+        detect_compose_cmd
+        $COMPOSE_CMD -f "$UBUNTU_COMPOSE_FILE" down 2>/dev/null || true
+    fi
+
+    docker stop ubuntu-web 2>/dev/null || true
+    docker rm ubuntu-web 2>/dev/null || true
+
+    echo "✅ Ubuntu 容器已清理"
+}
+
+clean_target() {
+    case "$TARGET" in
+        all)
+            clean_windows
+            clean_ubuntu
+            ;;
+        win|win11|windows)
+            clean_windows
+            ;;
+        ubuntu|linux)
+            clean_ubuntu
+            ;;
+        *)
+            echo "❌ 不支持的清理目标: $TARGET"
+            echo ""
+            echo "用法:"
+            echo "  bash start.sh clean"
+            echo "  bash start.sh clean win11"
+            echo "  bash start.sh clean ubuntu"
+            exit 1
+            ;;
+    esac
+}
+
 show_usage() {
     echo "用法:"
-    echo "  bash start.sh"
-    echo "  bash start.sh win11"
-    echo "  bash start.sh ubuntu"
-    echo "  bash start.sh stop"
-    echo "  bash start.sh stop win11"
-    echo "  bash start.sh stop ubuntu"
+    echo "  bash start.sh              # 启动 Windows 11（默认）"
+    echo "  bash start.sh win11        # 启动 Windows 11"
+    echo "  bash start.sh ubuntu       # 启动 Ubuntu Desktop"
+    echo "  bash start.sh stop         # 停止所有容器（容器保留）"
+    echo "  bash start.sh stop win11   # 停止 Windows（容器保留）"
+    echo "  bash start.sh stop ubuntu  # 停止 Ubuntu（容器保留）"
+    echo "  bash start.sh clean        # 清理并删除所有容器"
+    echo "  bash start.sh clean win11  # 清理并删除 Windows 容器"
+    echo "  bash start.sh clean ubuntu # 清理并删除 Ubuntu 容器"
     echo ""
     echo "配置目录:"
     echo "  Windows 配置目录: ./windows"
@@ -428,6 +516,9 @@ case "$MODE" in
         ;;
     stop)
         stop_target
+        ;;
+    clean)
+        clean_target
         ;;
     help|-h|--help)
         show_usage
