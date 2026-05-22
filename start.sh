@@ -30,6 +30,8 @@ UBUNTU_PATH="$CURRENT_DIR/$UBUNTU_DIR"
 WINDOWS_COMPOSE_FILE="$WINDOWS_PATH/docker-compose.yml"
 UBUNTU_COMPOSE_FILE="$UBUNTU_PATH/docker-compose.yml"
 
+UBUNTU_IMAGE_NAME="ubuntu-desktop-vps"
+
 backup_file() {
     local file="$1"
 
@@ -283,7 +285,7 @@ EOF
     cat > "$UBUNTU_COMPOSE_FILE" << EOF
 services:
   ubuntu:
-    build: .
+    image: ${UBUNTU_IMAGE_NAME}:latest
     container_name: ubuntu-web
     environment:
       ROOT_PASSWORD: "${UBUNTU_ROOT_PASSWORD}"
@@ -303,11 +305,27 @@ EOF
 
     detect_compose_cmd
 
-    echo ""
-    echo "🚀 执行: $COMPOSE_CMD -f $UBUNTU_COMPOSE_FILE up --build"
-    echo ""
+    # 检查镜像是否存在
+    if docker image inspect "$UBUNTU_IMAGE_NAME:latest" > /dev/null 2>&1; then
+        echo "✅ 镜像已存在，直接启动"
+        echo ""
+        echo "🚀 执行: $COMPOSE_CMD -f $UBUNTU_COMPOSE_FILE up"
+        echo ""
+    else
+        echo "🔨 镜像不存在，开始构建..."
+        echo ""
+        echo "🚀 执行: docker build -t $UBUNTU_IMAGE_NAME:latest -f $UBUNTU_PATH/Dockerfile $UBUNTU_PATH"
+        echo ""
+        
+        docker build -t "$UBUNTU_IMAGE_NAME:latest" -f "$UBUNTU_PATH/Dockerfile" "$UBUNTU_PATH"
+        
+        echo "✅ 镜像构建完成"
+        echo ""
+        echo "🚀 执行: $COMPOSE_CMD -f $UBUNTU_COMPOSE_FILE up"
+        echo ""
+    fi
 
-    $COMPOSE_CMD -f "$UBUNTU_COMPOSE_FILE" up --build
+    $COMPOSE_CMD -f "$UBUNTU_COMPOSE_FILE" up
 
     echo ""
     echo "🎉 启动完成"
