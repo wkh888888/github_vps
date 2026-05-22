@@ -1,5 +1,22 @@
 #!/bin/bash
+# GitHub VPS 启动脚本
+# 
+# 用法:
+#   bash start.sh [MODE] [TARGET]
+#
+# 支持的 MODE: win11, ubuntu, stop, clean, help
+# 支持的 TARGET: all, win, ubuntu (仅 stop/clean 使用)
+#
+# 示例:
+#   bash start.sh ubuntu          # 启动 Ubuntu
+#   bash start.sh stop ubuntu     # 停止 Ubuntu
+#   bash start.sh clean           # 清理所有容器
+#   bash start.sh help            # 显示完整帮助
+#
+
 set -e
+
+# ========== 全局配置 ==========
 
 MODE="${1:-win11}"
 TARGET="${2:-all}"
@@ -31,6 +48,8 @@ WINDOWS_COMPOSE_FILE="$WINDOWS_PATH/docker-compose.yml"
 UBUNTU_COMPOSE_FILE="$UBUNTU_PATH/docker-compose.yml"
 
 UBUNTU_IMAGE_NAME="ubuntu-desktop-vps"
+
+# ========== 共享函数 ==========
 
 backup_file() {
     local file="$1"
@@ -99,6 +118,8 @@ detect_large_storage() {
     fi
 }
 
+# ========== Windows 函数 ==========
+
 prepare_windows_storage() {
     detect_large_storage
 
@@ -106,15 +127,6 @@ prepare_windows_storage() {
     mkdir -p "$WINDOWS_STORAGE_PATH"
 
     echo "📂 Windows Storage 路径: $WINDOWS_STORAGE_PATH"
-}
-
-prepare_ubuntu_storage() {
-    detect_large_storage
-
-    UBUNTU_STORAGE_PATH="$TARGET_MOUNT/$UBUNTU_STORAGE_SUBDIR"
-    mkdir -p "$UBUNTU_STORAGE_PATH"
-
-    echo "📂 Ubuntu Storage 路径: $UBUNTU_STORAGE_PATH"
 }
 
 start_windows() {
@@ -203,6 +215,42 @@ EOF
     echo "   配置目录: $WINDOWS_PATH"
     echo "   数据存储: $WINDOWS_STORAGE_PATH"
     echo "   宿主机设备: $TARGET_DEV"
+}
+
+stop_windows() {
+    echo "🛑 停止 Windows 容器..."
+
+    if docker ps --filter "name=^windows$" 2>/dev/null | grep -q windows; then
+        docker stop windows
+        echo "✅ Windows 容器已停止（容器保留，可直接恢复）"
+    else
+        echo "ℹ️  Windows 容器不在运行"
+    fi
+}
+
+clean_windows() {
+    echo "🧹 清理 Windows 容器..."
+
+    if [ -f "$WINDOWS_COMPOSE_FILE" ]; then
+        detect_compose_cmd
+        $COMPOSE_CMD -f "$WINDOWS_COMPOSE_FILE" down 2>/dev/null || true
+    fi
+
+    docker stop windows 2>/dev/null || true
+    docker rm windows 2>/dev/null || true
+
+    echo "✅ Windows 容器已清理"
+}
+
+# ========== Ubuntu 函数 ==========
+
+prepare_ubuntu_storage() {
+    detect_large_storage
+
+    UBUNTU_STORAGE_PATH="$TARGET_MOUNT/$UBUNTU_STORAGE_SUBDIR"
+    mkdir -p "$UBUNTU_STORAGE_PATH"
+
+    echo "📂 Ubuntu Storage 路径: $UBUNTU_STORAGE_PATH"
 }
 
 start_ubuntu() {
@@ -378,17 +426,6 @@ EOF
     echo "   宿主机设备: $TARGET_DEV"
 }
 
-stop_windows() {
-    echo "🛑 停止 Windows 容器..."
-
-    if docker ps --filter "name=^windows$" 2>/dev/null | grep -q windows; then
-        docker stop windows
-        echo "✅ Windows 容器已停止（容器保留，可直接恢复）"
-    else
-        echo "ℹ️  Windows 容器不在运行"
-    fi
-}
-
 stop_ubuntu() {
     echo "🛑 停止 Ubuntu 容器..."
 
@@ -399,6 +436,22 @@ stop_ubuntu() {
         echo "ℹ️  Ubuntu 容器不在运行"
     fi
 }
+
+clean_ubuntu() {
+    echo "🧹 清理 Ubuntu 容器..."
+
+    if [ -f "$UBUNTU_COMPOSE_FILE" ]; then
+        detect_compose_cmd
+        $COMPOSE_CMD -f "$UBUNTU_COMPOSE_FILE" down 2>/dev/null || true
+    fi
+
+    docker stop ubuntu-web 2>/dev/null || true
+    docker rm ubuntu-web 2>/dev/null || true
+
+    echo "✅ Ubuntu 容器已清理"
+}
+
+# ========== 通用操作函数 ==========
 
 stop_target() {
     case "$TARGET" in
@@ -422,34 +475,6 @@ stop_target() {
             exit 1
             ;;
     esac
-}
-
-clean_windows() {
-    echo "🧹 清理 Windows 容器..."
-
-    if [ -f "$WINDOWS_COMPOSE_FILE" ]; then
-        detect_compose_cmd
-        $COMPOSE_CMD -f "$WINDOWS_COMPOSE_FILE" down 2>/dev/null || true
-    fi
-
-    docker stop windows 2>/dev/null || true
-    docker rm windows 2>/dev/null || true
-
-    echo "✅ Windows 容器已清理"
-}
-
-clean_ubuntu() {
-    echo "🧹 清理 Ubuntu 容器..."
-
-    if [ -f "$UBUNTU_COMPOSE_FILE" ]; then
-        detect_compose_cmd
-        $COMPOSE_CMD -f "$UBUNTU_COMPOSE_FILE" down 2>/dev/null || true
-    fi
-
-    docker stop ubuntu-web 2>/dev/null || true
-    docker rm ubuntu-web 2>/dev/null || true
-
-    echo "✅ Ubuntu 容器已清理"
 }
 
 clean_target() {
@@ -477,35 +502,52 @@ clean_target() {
 }
 
 show_usage() {
-    echo "用法:"
+    echo "📖 GitHub VPS 启动脚本"
+    echo ""
+    echo "🚀 启动命令:"
     echo "  bash start.sh              # 启动 Windows 11（默认）"
     echo "  bash start.sh win11        # 启动 Windows 11"
     echo "  bash start.sh ubuntu       # 启动 Ubuntu Desktop"
-    echo "  bash start.sh stop         # 停止所有容器（容器保留）"
-    echo "  bash start.sh stop win11   # 停止 Windows（容器保留）"
-    echo "  bash start.sh stop ubuntu  # 停止 Ubuntu（容器保留）"
+    echo ""
+    echo "⏸️  停止命令（保留容器，可快速恢复）:"
+    echo "  bash start.sh stop         # 停止所有容器"
+    echo "  bash start.sh stop win11   # 停止 Windows"
+    echo "  bash start.sh stop ubuntu  # 停止 Ubuntu"
+    echo ""
+    echo "🧹 清理命令（删除容器，保留数据）:"
     echo "  bash start.sh clean        # 清理并删除所有容器"
     echo "  bash start.sh clean win11  # 清理并删除 Windows 容器"
     echo "  bash start.sh clean ubuntu # 清理并删除 Ubuntu 容器"
     echo ""
-    echo "配置目录:"
-    echo "  Windows 配置目录: ./windows"
-    echo "  Ubuntu 配置目录: ./ubuntu"
+    echo "ℹ️  其他命令:"
+    echo "  bash start.sh help         # 显示此帮助信息"
     echo ""
-    echo "数据目录:"
-    echo "  Windows 数据目录: 大容量盘/windows/docker-windows-storage"
-    echo "  Ubuntu 数据目录: 大容量盘/ubuntu/ubuntu-data"
+    echo "📁 配置目录:"
+    echo "  Windows 配置: ./windows"
+    echo "  Ubuntu 配置: ./ubuntu"
     echo ""
-    echo "环境变量:"
-    echo "  WINDOWS_USERNAME=MASTER"
-    echo "  WINDOWS_PASSWORD=admin@123"
-    echo "  WINDOWS_VERSION=11"
-    echo "  WINDOWS_RAM_SIZE=4G"
-    echo "  WINDOWS_CPU_CORES=4"
-    echo "  WINDOWS_DISK_SIZE=64G"
-    echo "  WINDOWS_DISK2_SIZE=10G"
-    echo "  ROOT_PASSWORD=root"
+    echo "💾 数据目录（持久化，不会丢失）:"
+    echo "  Windows 数据: 大容量盘/windows/docker-windows-storage"
+    echo "  Ubuntu 数据: 大容量盘/ubuntu/ubuntu-data"
+    echo ""
+    echo "⚙️  环境变量（可选）:"
+    echo "  WINDOWS_USERNAME=MASTER            # Windows 用户名"
+    echo "  WINDOWS_PASSWORD=admin@123         # Windows 密码"
+    echo "  WINDOWS_VERSION=11                 # Windows 版本"
+    echo "  WINDOWS_RAM_SIZE=4G                # Windows 内存"
+    echo "  WINDOWS_CPU_CORES=4               # Windows CPU 核心数"
+    echo "  WINDOWS_DISK_SIZE=64G             # Windows 主磁盘大小"
+    echo "  WINDOWS_DISK2_SIZE=10G            # Windows 副磁盘大小"
+    echo "  ROOT_PASSWORD=root                 # Ubuntu root 密码"
+    echo ""
+    echo "💡 工作流示例:"
+    echo "  1. bash start.sh ubuntu            # 首次启动 Ubuntu"
+    echo "  2. bash start.sh stop ubuntu       # 停止（保留）"
+    echo "  3. bash start.sh ubuntu            # 恢复启动（快速）"
+    echo "  4. bash start.sh clean ubuntu      # 完全清理"
 }
+
+# ========== 主入口 ==========
 
 case "$MODE" in
     win|win11|windows)
